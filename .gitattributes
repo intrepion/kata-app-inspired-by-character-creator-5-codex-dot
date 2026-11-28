@@ -1,0 +1,4 @@
+# Generated TypeScript runtime. Keep the two historical procedural sources reviewable.
+src/*.js linguist-generated=true
+src/model.js -linguist-generated
+src/renderer.js -linguist-generated

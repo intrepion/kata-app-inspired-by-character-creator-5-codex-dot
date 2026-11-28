@@ -139,7 +139,7 @@ test('cards export only the active geometry with named morphs, skin and standard
 
 test('the app default imports the baked loader rather than evaluating the rejected generator',()=>{
   const renderer=readFileSync(new URL('../src/human-renderer.js',import.meta.url),'utf8'),module=readFileSync(new URL('../src/hair-card-groom.js',import.meta.url),'utf8');
-  assert.match(renderer,/imported\.traverse[\s\S]*?o\.castShadow=o\.name!=='HairGroom'/);
-  assert.match(renderer,/createHumanRenderer\(canvas,\{compareHair=false,hairAssetURL\}/);assert.doesNotMatch(renderer,/from ['"]\.\/hair-groom\.js/);assert.match(module,/if\(compareHair\)\{[\s\S]*?await import\('\.\/hair-groom\.js'\)/);
-  assert.match(renderer,/createHairCardGroom\(\{human,compareHair,assetURL:hairAssetURL,/);
+  assert.match(renderer,/imported\.traverse[\s\S]*?o\.castShadow\s*=\s*o\.name\s*!==\s*'HairGroom'/);
+  assert.match(renderer,/createHumanRenderer\(canvas,\s*\{\s*compareHair\s*=\s*false,\s*hairAssetURL\s*\}/);assert.doesNotMatch(renderer,/from ['"]\.\/hair-groom\.js/);assert.match(module,/if\s*\(compareHair\)\s*\{[\s\S]*?await import\('\.\/hair-groom\.js'\)/);
+  assert.match(renderer,/createHairCardGroom\(\{\s*human,\s*compareHair,\s*assetURL:\s*hairAssetURL,/);
 });
