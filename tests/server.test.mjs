@@ -35,8 +35,13 @@ test('HTTP server honors CLI port and serves safe static responses', {timeout: 1
 });
 
 test('opt-in export capture accepts only valid same-origin loopback QA GLBs', {timeout:10000},async t=>{
-  const {readFile,mkdtemp,copyFile,rm}=await import('node:fs/promises');const {tmpdir}=await import('node:os');const {join}=await import('node:path');const temp=await mkdtemp(join(tmpdir(),'persona-export-test-'));await copyFile(new URL('../server.mjs',import.meta.url),join(temp,'server.mjs'));t.after(()=>rm(temp,{recursive:true,force:true}));const {createHash}=await import('node:crypto');
-  const child=spawn(process.execPath,['server.mjs','--port','0','--host','127.0.0.1','--qa-exports'],{cwd:temp,stdio:['ignore','pipe','pipe']});t.after(()=>child.kill());
+  const {readFile,mkdtemp,copyFile,rm}=await import('node:fs/promises');const {tmpdir}=await import('node:os');const {join}=await import('node:path');const temp=await mkdtemp(join(tmpdir(),'persona-export-test-'));await copyFile(new URL('../server.mjs',import.meta.url),join(temp,'server.mjs'));const {createHash}=await import('node:crypto');
+  const child=spawn(process.execPath,['server.mjs','--port','0','--host','127.0.0.1','--qa-exports'],{cwd:temp,stdio:['ignore','pipe','pipe']});
+  // Windows cannot remove a spawned process's working directory until it exits.
+  t.after(async()=>{
+    if(child.exitCode===null&&child.signalCode===null)await new Promise(resolve=>{child.once('close',resolve);child.kill();});
+    await rm(temp,{recursive:true,force:true});
+  });
   const origin=await new Promise((resolve,reject)=>{let text='';child.stdout.on('data',chunk=>{text+=chunk;const m=text.match(/http:\/\/127\.0\.0\.1:\d+/);if(m)resolve(m[0]);});child.once('error',reject);});
   const url=origin+'/__qa/export/portrait-extreme.glb',data=await readFile(new URL('../assets/human/foundation.glb',import.meta.url));
   assert.equal((await fetch(url,{method:'POST',body:data})).status,403);
