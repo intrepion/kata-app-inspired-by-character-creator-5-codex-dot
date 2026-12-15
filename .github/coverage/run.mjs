@@ -5,7 +5,9 @@ import {tmpdir} from 'node:os';
 import {basename,dirname,join,resolve} from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 const here=dirname(fileURLToPath(import.meta.url));
-const root=resolve(process.argv[2] ?? join(here,'../..'));
+const args=process.argv.slice(2);
+const browser=args.includes('--browser');
+const root=resolve(args.find(arg=>arg!=='--browser') ?? join(here,'../..'));
 const temp=realpathSync(tmpdir());
 const work=mkdtempSync(join(temp,'persona-coverage-'));
 const raw=join(work,'raw');
@@ -23,7 +25,14 @@ try {
  mkdirSync(raw);
  for(const file of ['index.html','package.json',...Object.keys(scope),'vendor/three.core.min.js','vendor/three.module.min.js','vendor/loaders/GLTFLoader.js','vendor/utils/BufferGeometryUtils.js','vendor/exporters/GLTFExporter.js'])copy(join(root,file),join(work,file));
  for(const name of files(join(root,'src')))copy(join(root,'src',name),join(work,'src',name));
- const existing=['blink-project','distinct-project','expression-project','model','pose-morphs','project','skirt-project'];
+ // Exercise shipped geometry fixtures as well as the editor's isolated cases.
+ for(const name of ['foundation.glb','manifest.json','hair-cards/hair-cards.glb']){
+  const file=join('assets','human',name);copy(join(root,file),join(work,file));
+ }
+ copy(join(root,'tests','eye-fixture.mjs'),join(work,'tests','eye-fixture.mjs'));
+ const existing=['blink-project','distinct-project','expression-project','expression-rig',
+  'eye-rig','hair-card-groom','hair-groom','human-framing','human-software','model',
+  'pose-export-binding','pose-morphs','project','renderer','skirt-project','skirt-rig'];
  for(const name of existing){
   const file=join('tests',name+'.test.mjs');
   copy(join(root,file),join(work,file));
@@ -42,6 +51,7 @@ try {
   writeFileSync(cfg,JSON.stringify({scope:{'server.mjs':'module'},emitFallback:true}));
   run(cwd,['--import',loader,'--test',f],cfg);
  }
+ if(browser)run(work,[join(here,'browser-case.mjs'),root,join(raw,'browser.json')],config,null);
  run(work,[join(here,'report.mjs'),raw,join(here,'coverage-report.json')],config,null);
 } finally {
  const safe=realpathSync(work);

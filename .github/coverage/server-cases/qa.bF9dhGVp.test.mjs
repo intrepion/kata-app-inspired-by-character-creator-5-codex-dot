@@ -12,6 +12,22 @@ test('QA preview accepts only valid fixture formats and records exact saved byte
  const origin='http://127.0.0.1:'+server.address().port;
  const send=(route,body)=>fetch(origin+route,{method:'POST',headers:{origin},body,signal:AbortSignal.timeout(2500)});
  const exp='/__qa/export/skirt-neutral.glb',js='/__qa/capture/skirt-report.json',png='/__qa/capture/skirt-comparison.png';
+ // Exercise the advertised export limit without sending or allocating a
+ // large report: the in-process stream reuses one bounded fixture chunk.
+ async function overflow(headers, iterable){
+  const request={method:'POST',url:exp,headers:{origin,host:new URL(origin).host,...headers},
+   socket:{remoteAddress:'127.0.0.1'},[Symbol.asyncIterator]:iterable};
+  const result=await new Promise(resolve=>{
+   let code;
+   server.emit('request',request,{writeHead(status){code=status;},end(text){resolve({code,text});}});
+  });
+  A.deepEqual(result,{code:413,text:'QA export too large'});
+ }
+ await overflow({'content-length':String(97*1024*1024)},async function*(){A.fail('declared oversize input should not be read');});
+ await overflow({},async function*(){
+  const chunk=Buffer.alloc(1024*1024);
+  for(let i=0;i<97;i++)yield chunk;
+ });
  const json=Buffer.from('{"asset":{"version":"2.0"}}  ');
  const padded=Buffer.concat([json,Buffer.alloc((4-json.length%4)%4,32)]);
  const hdr=Buffer.alloc(20);hdr.write('glTF');hdr.writeUInt32LE(2,4);hdr.writeUInt32LE(20+padded.length,8);hdr.writeUInt32LE(padded.length,12);hdr.write('JSON',16);

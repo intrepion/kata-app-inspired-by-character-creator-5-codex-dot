@@ -32,3 +32,22 @@ test('export binds animation to child UUID before a user can rename the root to 
   const wrong=new T.AnimationClip('Wrong',1,[new T.NumberKeyframeTrack('Missing.position[x]',[0,1],[0,1])]);
   assert.throws(()=>bindPoseClipsToUUID([wrong],root),/Missing export animation target/);
 });
+
+test('UUID rewriting retains bone selectors and unindexed properties',()=>{
+ const root=new T.Group(), character=new T.Object3D();
+ character.name='Character';root.add(character);
+ const tracks=[
+  new T.NumberKeyframeTrack('Character.bones[Spine].position[x]',[0,1],[0,1]),
+  new T.NumberKeyframeTrack('Character.bones.position[x]',[0,1],[0,1]),
+  new T.VectorKeyframeTrack('Character.position',[0,1],[0,0,0,1,2,3]),
+ ];
+ const clip=new T.AnimationClip('Pose',1,tracks);
+ const [bound]=bindPoseClipsToUUID([clip],root);
+ assert.deepEqual(bound.tracks.map(t=>t.name),[
+  character.uuid+'.bones[Spine].position[x]',
+  character.uuid+'.bones.position[x]',
+  character.uuid+'.position',
+ ]);
+ assert.deepEqual(clip.tracks.map(t=>t.name),tracks.map(t=>t.name));
+ for(let i=0;i<tracks.length;i++)assert.deepEqual(bound.tracks[i].values,tracks[i].values);
+});

@@ -25,6 +25,7 @@ export function compile(url){
   }
  }
  transformed.set(url,emitted);
+ return emitted;
 }
 if(process.env.KATA_COVERAGE_RUN){
  registerHooks({resolve(spec,ctx,next){

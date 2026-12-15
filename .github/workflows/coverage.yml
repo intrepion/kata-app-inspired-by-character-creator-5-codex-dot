@@ -17,3 +17,8 @@ jobs:
       - name: Report authored app coverage
         continue-on-error: true
         run: node .github/coverage/run.mjs
+      - name: Report browser and fixture coverage
+        continue-on-error: true
+        run: |
+          npm exec --prefix .github/coverage -- playwright install --with-deps chromium --only-shell
+          node .github/coverage/run.mjs --browser

@@ -22,6 +22,9 @@ test('ordinary requests serve the exact app and preserve HEAD metadata', async (
       assert.equal(head.headers.get('content-type'),r.headers.get('content-type'));
       assert.equal((await head.arrayBuffer()).byteLength,0);
     }
+    for(const route of ['/.hidden-fixture','/preview%00fixture','/preview%5Cfixture']){
+      const invalid=await get(route);assert.equal(invalid.status,404);assert.equal(await invalid.text(),'Not found');
+    }
     const absent=await get('/absent-coverage-test.txt');
     assert.equal(absent.status,404);
     assert.equal(await absent.text(),'Not found');
