@@ -55,3 +55,74 @@ test('failed hair card imports clean up an already loaded mesh and keep the orig
  await assert.rejects(createHairCardGroom({human,loader:{loadAsync:async()=>{throw Error('unavailable')}}}),/could not be loaded.*unavailable/);
  assert.deepEqual(human.children,[cap,strands]);
 });
+
+test('malformed skin data and mismatched rest poses fail before attaching cards',()=>{
+ const cap=mesh(['neck','head']);
+ const pristine=cap.geometry.attributes.position.array.slice();
+ for(const [mutate,expected] of [
+  [m=>m.geometry.deleteAttribute('skinIndex'),/invalid skin attributes/],
+  [m=>m.geometry.deleteAttribute('skinWeight'),/invalid skin attributes/],
+  [m=>m.geometry.attributes.skinWeight.setX(0,-1),/invalid skin weights/],
+  [m=>m.geometry.attributes.skinWeight.setX(0,NaN),/invalid skin weights/],
+  [m=>m.geometry.attributes.skinIndex.setX(0,999),/unknown bone: 999/],
+  [m=>{m.skeleton.boneInverses[1]=undefined;},/missing inverse bind matrices/],
+  [m=>m.skeleton.boneInverses[1].makeTranslation(.2,0,0),/rest skeleton does not match/],
+  [m=>{m.skeleton.boneInverses[1].elements[0]=NaN;},/invalid bind matrices/],
+  [m=>{m.morphTargetDictionary={};},/missing identity target: Shape/],
+ ]){
+  const source=mesh(['neck','head']);mutate(source);
+  assert.throws(()=>bindHairCardMesh(source,cap),expected);
+  assert.deepEqual(cap.geometry.attributes.position.array,pristine);
+ }
+ assert.throws(()=>bindHairCardMesh(mesh(['neck','head']),mesh(['head','head'])),/Duplicate target bone/);
+});
+
+test('absolute positions receive bind translation and array materials are cloned',()=>{
+ const cap=mesh(['head','neck']), source=mesh(['head','neck']);
+ source.name='HairCardRoot';source.geometry.morphTargetsRelative=false;
+ source.bindMatrix.makeTranslation(2,3,4);
+ source.geometry.morphAttributes.normal=[new T.Float32BufferAttribute([0,0,1,0,0,1,0,0,1],3)];
+ source.material=[new T.MeshStandardMaterial({color:'#000000'}),new T.MeshStandardMaterial({color:'#ffffff'})];
+ const bound=bindHairCardMesh(source,cap);
+ assert.deepEqual(Array.from(bound.geometry.morphAttributes.position[0].array.slice(0,3)),[2,3.125,4]);
+ assert.deepEqual(Array.from(bound.geometry.morphAttributes.normal[0].array.slice(0,3)),[0,0,1]);
+ assert.equal(bound.receiveShadow,true);
+ assert.equal(bound.material.length,2);
+ for(let i=0;i<2;i++){
+  assert.notEqual(bound.material[i],source.material[i]);
+  assert.equal(bound.material[i].color.getHex(),source.material[i].color.getHex());
+ }
+ assert.equal(source.geometry.morphAttributes.position[0].getX(0),0);
+});
+
+test('an empty hair-card mesh is rejected without altering the scalp',()=>{
+ const source=mesh(['neck','head']),cap=mesh(['neck','head']);
+ for(const name of ['position','skinIndex','skinWeight']){
+  const previous=source.geometry.attributes[name];
+  const empty=new previous.array.constructor(0);
+  source.geometry.setAttribute(name,new T.BufferAttribute(empty,previous.itemSize));
+ }
+ const capPositions=cap.geometry.attributes.position.array.slice();
+ assert.throws(()=>bindHairCardMesh(source,cap),/no weighted vertices/);
+ assert.deepEqual(cap.geometry.attributes.position.array,capPositions);
+});
+
+test('coincident hair sections retain separate cloned materials and ignore padded zero-weight joints',async()=>{
+ const human=new T.Group(),cap=mesh(['neck','head']),strands=new T.Mesh();
+ cap.name='HairCrop';strands.name='HairStrands';human.add(cap,strands);
+ const asset=new T.Group(),groom=mesh(['neck','head']),root=mesh(['neck','head']);
+ groom.name='HairGroom';root.name='HairCardRoot';asset.add(groom,root);
+ groom.material=[new T.MeshStandardMaterial({color:'#333333'}),new T.MeshPhysicalMaterial({anisotropy:.1})];
+ groom.geometry.attributes.skinIndex.setZ(0,99);
+ const rig=await createHairCardGroom({human,loader:{loadAsync:async()=>({scene:asset})}});
+ try{
+  assert.equal(rig.mesh.geometry.attributes.skinIndex.getZ(0),0);
+  assert.equal(groom.geometry.attributes.skinIndex.getZ(0),99);
+  assert.equal(rig.mesh.material.length,2);
+  assert.ok(rig.mesh.material.every(material=>material.isMeshPhysicalMaterial&&material.alphaTest===.38));
+  assert.deepEqual(rig.mesh.material.map(material=>material.anisotropy),[.65,.1]);
+  rig.update({hair:'crop',hairColor:'#123456'});
+  assert.ok(rig.mesh.material.every(material=>material.color.getHexString()==='123456'));
+ }finally{rig.dispose();}
+ assert.deepEqual(human.children,[cap,strands]);
+});

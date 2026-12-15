@@ -106,3 +106,93 @@ test('skinned authored normals match shader-order bone, bind, and nonuniform wor
 test('software preview preserves generated data textures and linear vertex color',()=>{const f=fixture();f.mesh.material.color.set(0xffffff);f.mesh.material.vertexColors=true;f.mesh.geometry.setAttribute('color',new THREE.Float32BufferAttribute([.25,1,.5,.25,1,.5,.25,1,.5],3));f.mesh.geometry.setAttribute('uv',new THREE.Float32BufferAttribute([0,0,1,0,.5,1],2));f.mesh.material.map=new THREE.DataTexture(new Uint8Array([255,255,255,255]),1,1,THREE.RGBAFormat);f.mesh.material.map.needsUpdate=true;f.renderer.render(f.scene,f.camera);assert.deepEqual(f.pixel(),[137,255,188]);});
 
 test('software repeat wrapping occurs after UV interpolation across an atlas seam',()=>{const f=fixture();f.mesh.material.color.set(0xffffff);f.mesh.geometry.setAttribute('uv',new THREE.Float32BufferAttribute([.9,0,1.1,0,1.1,1],2));const texture=new THREE.DataTexture(new Uint8Array([255,0,0,255,0,255,0,255,0,0,255,255,0,0,255,255]),4,1,THREE.RGBAFormat);texture.wrapS=THREE.RepeatWrapping;texture.needsUpdate=true;f.mesh.material.map=texture;f.renderer.render(f.scene,f.camera);assert.deepEqual(f.pixel(),[255,0,0]);});
+
+test('fallback honors the chosen UV channel, mirrored wrapping, and fixed texture matrix',()=>{
+  const f=fixture();
+  f.mesh.material.color.set(0xffffff);
+  f.mesh.geometry.setAttribute('uv',new THREE.Float32BufferAttribute([.75,0,.75,0,.75,0],2));
+  f.mesh.geometry.setAttribute('uv1',new THREE.Float32BufferAttribute([1.75,0,1.75,0,1.75,0],2));
+  const texture=new THREE.DataTexture(new Uint8Array([255,0,0,255,0,0,255,255]),2,1,THREE.RGBAFormat);
+  texture.channel=1;texture.wrapS=THREE.MirroredRepeatWrapping;texture.matrixAutoUpdate=false;
+  f.mesh.material.map=texture;
+  f.renderer.render(f.scene,f.camera);
+  assert.deepEqual(f.pixel(),[255,0,0]);
+  texture.channel=0;
+  f.renderer.render(f.scene,f.camera);
+  assert.deepEqual(f.pixel(),[0,0,255]);
+});
+
+test('unindexed transparent faces blend far to near within one mesh',()=>{
+  const f=fixture();
+  const material=new THREE.MeshBasicMaterial({vertexColors:true,transparent:true,opacity:.5,depthWrite:false});
+  const front=[-1,-1,0,1,-1,0,0,1,0],back=[-1,-1,-.5,1,-1,-.5,0,1,-.5];
+  const red=[1,0,0,1,0,0,1,0,0],blue=[0,0,1,0,0,1,0,0,1];
+  f.mesh.material=material;
+  const draw=(positions,colors)=>{
+    f.mesh.geometry.setAttribute('position',new THREE.Float32BufferAttribute(positions.flat(),3));
+    f.mesh.geometry.setAttribute('color',new THREE.Float32BufferAttribute(colors.flat(),3));
+    f.renderer.render(f.scene,f.camera);
+    return f.pixel();
+  };
+  const result=draw([front,back],[red,blue]);
+  assert.deepEqual(result,draw([back,front],[blue,red]));
+  assert.ok(result[0]>result[2]+50,'the near red face must blend over the blue one');
+});
+
+test('degenerate triangles and triangles beyond the camera do not touch pixels',()=>{
+  const f=fixture();
+  f.mesh.visible=false;f.renderer.render(f.scene,f.camera);
+  const background=f.pixel();f.mesh.visible=true;
+  for(const values of [
+    [-1,-1,0,-1,-1,0,1,1,0],
+    [-1,-1,4,1,-1,4,0,1,4],
+    [-1,-1,-12,1,-1,-12,0,1,-12],
+  ]){
+    f.mesh.geometry.setAttribute('position',new THREE.Float32BufferAttribute(values,3));
+    f.renderer.render(f.scene,f.camera);assert.deepEqual(f.pixel(),background);
+  }
+});
+
+test('transparent meshes render far to near regardless of scene insertion order',()=>{
+  const f=fixture();
+  f.mesh.material.setValues({transparent:true,opacity:.5,depthWrite:false});
+  const back=f.mesh.clone();
+  back.material=[new THREE.MeshBasicMaterial({color:0x0000ff,transparent:true,opacity:.5,depthWrite:false})];
+  back.position.z=-.5;f.scene.add(back);
+  f.renderer.render(f.scene,f.camera);const original=f.pixel();
+  f.scene.remove(f.mesh);f.scene.add(f.mesh);f.renderer.render(f.scene,f.camera);
+  assert.deepEqual(f.pixel(),original);
+  assert.ok(original[0]>original[2]+50);
+});
+
+test('video texture dimensions work and an unavailable video falls back to the base color',()=>{
+  const f=fixture();f.mesh.material.color.set(0xffffff);
+  f.mesh.geometry.setAttribute('uv',new THREE.Float32BufferAttribute([0,0,1,0,.5,1],2));
+  const image={videoWidth:0,videoHeight:0,data:new Uint8Array([0,255,0,255])};
+  const texture=new THREE.Texture(image);f.mesh.material.map=texture;
+  f.renderer.render(f.scene,f.camera);assert.deepEqual(f.pixel(),[255,255,255]);
+  image.videoWidth=1;image.videoHeight=1;texture.needsUpdate=true;
+  f.renderer.render(f.scene,f.camera);assert.deepEqual(f.pixel(),[0,255,0]);
+});
+
+test('absolute normal morph targets replace, rather than add to, authored normals',()=>{
+  const f=fixture();f.mesh.material=new THREE.MeshStandardMaterial({color:0x808080});
+  const normals=new THREE.Float32BufferAttribute([0,0,1,0,0,1,0,0,1],3);
+  const flipped=new THREE.Float32BufferAttribute([0,0,-1,0,0,-1,0,0,-1],3);
+  f.mesh.geometry.setAttribute('normal',normals);
+  f.mesh.geometry.morphAttributes.normal=[flipped];f.mesh.updateMorphTargets();
+  f.renderer.render(f.scene,f.camera);const original=f.pixel();
+  f.mesh.morphTargetInfluences[0]=1;f.renderer.render(f.scene,f.camera);
+  const morphed=f.pixel();assert.ok(morphed[0]<original[0]-15);
+  f.mesh.morphTargetInfluences[0]=0;f.mesh.geometry.setAttribute('normal',flipped);
+  f.renderer.render(f.scene,f.camera);assert.deepEqual(morphed,f.pixel());
+});
+
+test('materials without a tint take a neutral color instead of breaking the preview',()=>{
+  const f=fixture();
+  f.mesh.material=new THREE.MeshNormalMaterial({side:THREE.DoubleSide});
+  f.renderer.render(f.scene,f.camera);
+  const [r,g,b]=f.pixel();
+  assert.equal(r,g);assert.equal(g,b);
+  assert.ok(r>100);
+});

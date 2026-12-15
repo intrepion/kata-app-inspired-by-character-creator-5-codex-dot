@@ -26,6 +26,13 @@ test('fitted skirt keeps seam and waist anchored and follows authored pose and b
   assert.equal(source.tracks.length,0); assert.equal(extended.tracks.length,8);
   assert.equal(extended.tracks[0].name,'skirt_panel_01.quaternion');
   assert.deepEqual(skirtPoseRotations('stride',10),skirtPoseRotations('stride',.12));
+  assert.deepEqual(skirtPoseRotations('relaxed'),skirtPoseRotations('relaxed',0));
+  const [neutral]=rig.extendClips([new T.AnimationClip('relaxed',0,[])]);
+  assert.equal(neutral.tracks.length,8);
+  assert.equal(neutral.tracks[0].times[0],0);
+  assert.ok(Math.abs(neutral.tracks[0].times[1]-1/24)<1e-6);
+  const expected=new T.Quaternion().setFromEuler(new T.Euler(...skirtPoseRotations('relaxed')[0]));
+  assert.deepEqual(Array.from(neutral.tracks[0].values.slice(0,4)),expected.toArray().map(Math.fround));
 });
 test('missing trousers or a missing fitting contour fails rather than generating a broken skirt',()=>{
   const human=new T.Group(),pelvis=new T.Bone(); human.add(pelvis);

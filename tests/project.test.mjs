@@ -8,3 +8,35 @@ test('legacy migration is explicit, approximate and non-mutating',()=>{const sou
 test('legacy malformed, future and unsafe input rejected',()=>{for(const x of [{...old,height:99},{...old,skin:{}},{...old,pose:'dance'},{...defaults,version:9}])assert.throws(()=>migrate(x));assert.throws(()=>parseProject('x'));assert.throws(()=>parseProject(' '.repeat(100001)));assert.throws(()=>validate({...defaults,legacySource:null}));assert.throws(()=>validate({...defaults,legacySource:{...old,unknown:1}}));});
 test('roundtrip preserves colors and original legacy data',()=>{const migrated=migrate(old).project;assert.deepEqual(parseProject(JSON.stringify(migrated)).project,migrated);assert.equal(parseProject(JSON.stringify(defaults)).notice,null);});
 test('history is bounded, detached and removes redo on edits',()=>{const h=new History(defaults);h.push({...defaults,name:'Second'});h.push({...defaults,name:'Third'});const previous=h.undo();assert.equal(previous.name,'Second');previous.name='Mutated';assert.equal(h.states[h.index].name,'Second');assert.equal(h.redo().name,'Third');h.undo();h.push({...defaults,name:'Branch'});assert.equal(h.redo().name,'Branch');for(let i=0;i<60;i++)h.push({...defaults,name:'N'+i});assert.equal(h.states.length,41);for(let i=0;i<100;i++)h.undo();assert.equal(h.index,0);});
+
+test('pre-eye projects retain their pose and receive the default eye color',()=>{
+ const previous={...defaults,name:'  River  ',pose:'wave'};
+ delete previous.eyeColor;
+ const restored=parseProject(JSON.stringify(previous)).project;
+ assert.equal(restored.eyeColor,defaults.eyeColor);
+ assert.deepEqual([restored.name,restored.pose],['River','wave']);
+ for(const eyeColor of [null,123,'#12345g']){
+  assert.throws(()=>validate({...defaults,eyeColor}),/Invalid eyeColor color/);
+ }
+ assert.equal(previous.eyeColor,undefined);
+});
+
+test('legacy projects without yaw use the original camera default',()=>{
+ const previous={...old};delete previous.yaw;
+ const {project}=migrate(previous);
+ assert.equal(project.yaw,.32);
+ assert.equal(project.legacySource.yaw,.32);
+ assert.equal(previous.yaw,undefined);
+ assert.throws(()=>validate({...defaults,legacySource:{...old,version:2}}),/Invalid legacy source/);
+ assert.throws(()=>migrate({...old,version:0}),/Not a supported Persona Forge project/);
+});
+
+test('saving a duplicate snapshot neither increases history nor drops redo',()=>{
+ const history=new History(defaults);
+ const next={...defaults,name:'River'};history.push(next);
+ const restored=history.undo();
+ history.push(structuredClone(restored));
+ assert.equal(history.states.length,2);
+ assert.equal(history.index,0);
+ assert.deepEqual(history.redo(),next);
+});
